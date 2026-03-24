@@ -1,0 +1,8 @@
+factory-brain
+*.exe
+*.test
+*.out
+.env
+dist/
+vendor/
+deploy/secrets.yaml

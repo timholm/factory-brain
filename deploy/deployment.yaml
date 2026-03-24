@@ -1,0 +1,147 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory-brain
+  namespace: factory
+  labels:
+    app: factory-brain
+    component: meta-intelligence
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate              # single instance, no overlap
+  selector:
+    matchLabels:
+      app: factory-brain
+  template:
+    metadata:
+      labels:
+        app: factory-brain
+        component: meta-intelligence
+    spec:
+      serviceAccountName: factory-brain
+      imagePullSecrets:
+        - name: ghcr-login
+
+      # -----------------------------------------------------------
+      # Init: copy Claude credentials into shared volume
+      # -----------------------------------------------------------
+      initContainers:
+        - name: claude-creds
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /home/factory/.claude
+              echo "${CLAUDE_AUTH_JSON}" > /home/factory/.claude/credentials.json
+              chmod 600 /home/factory/.claude/credentials.json
+          env:
+            - name: CLAUDE_AUTH_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: claude-credentials
+                  key: credentials.json
+          volumeMounts:
+            - name: claude-home
+              mountPath: /home/factory/.claude
+
+      containers:
+        # -----------------------------------------------------------
+        # Main: factory-brain fix loop (every 6 hours)
+        # -----------------------------------------------------------
+        - name: brain
+          image: ghcr.io/timholm/factory-brain:latest
+          command:
+            - sh
+            - -c
+            - |
+              echo "[factory-brain] starting fix loop (dry-run=true, interval=6h)"
+              while true; do
+                echo "--- $(date -u +%Y-%m-%dT%H:%M:%SZ) running fix cycle ---"
+                factory-brain fix --dry-run 2>&1 | tee -a /srv/factory/reports/fix-$(date +%Y%m%d).log
+                echo "--- fix cycle complete, sleeping 6h ---"
+                sleep 21600
+              done
+          env: &shared-env
+            - name: POSTGRES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: factory-brain-secrets
+                  key: postgres-url
+            - name: FACTORY_DATA_DIR
+              value: /srv/factory
+            - name: FACTORY_GIT_DIR
+              value: /srv/factory/git
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: factory-brain-secrets
+                  key: github-token
+            - name: CLAUDE_BINARY
+              value: claude
+            - name: K8S_NAMESPACE
+              value: factory
+            - name: DRY_RUN
+              value: "true"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: factory-data
+              mountPath: /srv/factory
+            - name: claude-home
+              mountPath: /home/factory/.claude
+              readOnly: true
+
+        # -----------------------------------------------------------
+        # Sidecar: dashboard API server
+        # -----------------------------------------------------------
+        - name: monitor
+          image: ghcr.io/timholm/factory-brain:latest
+          command: ["factory-brain", "serve"]
+          args: ["--listen", ":8090"]
+          ports:
+            - name: http
+              containerPort: 8090
+              protocol: TCP
+          env: *shared-env
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: factory-data
+              mountPath: /srv/factory
+            - name: claude-home
+              mountPath: /home/factory/.claude
+              readOnly: true
+
+      volumes:
+        - name: factory-data
+          persistentVolumeClaim:
+            claimName: factory-data
+        - name: claude-home
+          emptyDir: {}
+
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30

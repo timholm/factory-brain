@@ -1,0 +1,37 @@
+# factory-brain
+
+> Meta-intelligence layer for the Claude Code Factory autonomous software pipeline.
+
+factory-brain is a Go CLI that monitors the entire factory stack (archive-serve, idea-engine, factory-line), diagnoses failures, applies fixes via Claude CLI, and optimizes throughput. It exposes a JSON dashboard API for real-time pipeline health.
+
+## Core capabilities
+- Collects health data from Kubernetes, Postgres, SQLite, GitHub, and the LLM router
+- Runs LLM-powered analysis on health reports to produce actionable insights
+- Automatically diagnoses and fixes broken builds using Claude CLI (dry-run by default)
+- Improves quality of shipped repos through automated PR creation
+- Optimizes resource allocation and LLM routing costs
+- Generates daily and weekly reports
+- Serves a JSON API dashboard on port 8090/9090
+
+## CLI commands
+- collect: gather health data from all services
+- analyze: LLM analysis on health report
+- fix: diagnose and fix broken builds (dry-run default)
+- improve: quality improvements to shipped repos
+- optimize: tune resources and costs
+- report: generate reports
+- serve: start dashboard API
+- status: quick health summary
+
+## Key files
+- CLAUDE.md: project conventions for AI agents
+- AGENTS.md: multi-agent coordination guide
+- internal/config/config.go: all configuration and env vars
+- internal/collector/collector.go: health data model and collection
+- deploy/: Kubernetes manifests (deployment, service, RBAC)
+
+## Safety
+Dry-run by default. Never deletes repos. All fixes via branches and PRs. Scoped K8s RBAC. Full audit logging.
+
+## Source
+https://github.com/timholm/factory-brain
